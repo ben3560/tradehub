@@ -46,9 +46,14 @@ export default function Home() {
         <div className="mt-12 rounded-xl border border-gray-800 p-4">
           <p className="text-sm font-semibold">Deriv Account</p>
           <p className="mt-2 text-xs text-gray-500">Not connected</p>
-          <button className="mt-4 w-full rounded-lg bg-green-500 py-2 text-sm font-semibold text-black">
-            Connect Deriv
-          </button>
+          <button
+  onClick={() => {
+    window.location.href = "/api/deriv/login";
+  }}
+  className="mt-4 w-full rounded-lg bg-green-500 py-2 text-sm font-semibold text-black"
+>
+  Connect Deriv
+</button>
         </div>
       </aside>
 
