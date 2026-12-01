@@ -60,6 +60,19 @@ function dateTime(timestamp: number | undefined) {
 }
 
 export default function Home() {
+  const taglines = [
+  "A B4BEN COMPANY.",
+  "Your Markets. Your Strategy.",
+];
+
+const [taglineIndex, setTaglineIndex] = useState(0);
+useEffect(() => {
+  const interval = setInterval(() => {
+    setTaglineIndex((current) => (current + 1) % taglines.length);
+  }, 3500);
+
+  return () => clearInterval(interval);
+}, []);
   const [activePage, setActivePage] = useState("Dashboard");
   const [balance, setBalance] = useState<string | null>(null);
   const [currency, setCurrency] = useState("USD");
@@ -199,9 +212,14 @@ export default function Home() {
             <span className="font-medium text-white">MARKETS</span>
           </h1>
 
-          <p className="mt-2 text-sm font-medium text-[#00D68F]">
-            Beyond the Trade.
-          </p>
+          <div className="mt-2 h-6 overflow-hidden">
+  <p
+    key={taglineIndex}
+    className="text-sm font-medium text-[#00D68F] animate-tagline-slide"
+  >
+    {taglines[taglineIndex]}
+  </p>
+</div>
         </div>
 
         <p className="mb-4 text-xs uppercase tracking-widest text-gray-500">
