@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -23,12 +22,85 @@ type DerivAccount = {
   status: string;
 };
 
+type Transaction = {
+  transaction_id?: number | string;
+  contract_id?: number | string;
+  shortcode?: string;
+  longcode?: string;
+  buy_price?: number | string;
+  sell_price?: number | string;
+  payout?: number | string;
+  profit?: number | string;
+  purchase_time?: number;
+  sell_time?: number;
+  transaction_time?: number;
+  [key: string]: unknown;
+};
+
+type HistoryResult = {
+  count: number;
+  transactions: Transaction[];
+};
+
+function money(value: number | string | undefined, currency: string) {
+  const amount = Number(value ?? 0);
+
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(amount) ? amount : 0);
+}
+
+function dateTime(timestamp: number | undefined) {
+  if (!timestamp) return "—";
+
+  return new Date(timestamp * 1000).toLocaleString();
+}
+
 export default function Home() {
   const [activePage, setActivePage] = useState("Dashboard");
   const [balance, setBalance] = useState<string | null>(null);
   const [currency, setCurrency] = useState("USD");
   const [accountStatus, setAccountStatus] = useState("Checking connection...");
   const [activeTrades, setActiveTrades] = useState<number | null>(null);
+
+  const [history, setHistory] = useState<Transaction[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+
+  async function loadHistory() {
+    setHistoryLoading(true);
+    setHistoryError("");
+
+    try {
+      const response = await fetch("/api/deriv/history", {
+        cache: "no-store",
+      });
+
+      if (!response.ok) {
+        throw new Error("Unable to load trading history.");
+      }
+
+      const result = await response.json();
+      const transactions = result.history?.transactions;
+
+      if (!Array.isArray(transactions)) {
+        throw new Error("Unexpected trading history response.");
+      }
+
+      setHistory(transactions);
+    } catch (error) {
+      setHistoryError(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong."
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
 
   useEffect(() => {
     async function loadAccount() {
@@ -77,8 +149,6 @@ export default function Home() {
 
         if (Array.isArray(contracts)) {
           setActiveTrades(contracts.length);
-        } else {
-          setActiveTrades(null);
         }
       } catch {
         setActiveTrades(null);
@@ -89,6 +159,12 @@ export default function Home() {
     loadActiveTrades();
   }, []);
 
+  useEffect(() => {
+    if (activePage === "Trading History") {
+      loadHistory();
+    }
+  }, [activePage]);
+
   const formattedBalance =
     balance !== null
       ? new Intl.NumberFormat("en-US", {
@@ -97,13 +173,26 @@ export default function Home() {
         }).format(Number(balance))
       : "—";
 
+  const wins = history.filter(
+    (trade) => Number(trade.profit ?? 0) > 0
+  ).length;
+
+  const losses = history.filter(
+    (trade) => Number(trade.profit ?? 0) < 0
+  ).length;
+
+  const netProfit = history.reduce(
+    (total, trade) => total + Number(trade.profit ?? 0),
+    0
+  );
+
   return (
     <main className="flex min-h-screen bg-[#080d18] text-white">
       <aside className="w-64 shrink-0 border-r border-gray-800 bg-[#0b1220] p-5">
         <div className="mb-10">
           <h1 className="text-2xl font-bold tracking-wide">
             <span className="text-[#00D68F]">F4FX</span>{" "}
-            <span className="text-white font-medium">MARKETS</span>
+            <span className="font-medium text-white">MARKETS</span>
           </h1>
 
           <p className="mt-2 text-sm font-medium text-[#00D68F]">
@@ -193,6 +282,159 @@ export default function Home() {
                 Trading Overview
               </h3>
               <TradingChart />
+            </div>
+          </>
+        ) : activePage === "Trading History" ? (
+          <>
+            <div className="mb-6 grid gap-4 md:grid-cols-4">
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <p className="text-sm text-gray-400">Total Trades</p>
+                <h3 className="mt-3 text-2xl font-bold">
+                  {history.length}
+                </h3>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <p className="text-sm text-gray-400">Winning Trades</p>
+                <h3 className="mt-3 text-2xl font-bold text-green-400">
+                  {wins}
+                </h3>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <p className="text-sm text-gray-400">Losing Trades</p>
+                <h3 className="mt-3 text-2xl font-bold text-red-400">
+                  {losses}
+                </h3>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <p className="text-sm text-gray-400">Net Profit / Loss</p>
+                <h3 className={`mt-3 text-2xl font-bold ${
+                  netProfit >= 0 ? "text-green-400" : "text-red-400"
+                }`}>
+                  {money(netProfit, currency)}
+                </h3>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-gray-800 bg-[#111827]">
+              <div className="flex items-center justify-between border-b border-gray-800 p-5">
+                <div>
+                  <h3 className="text-lg font-semibold">
+                    Completed Trades
+                  </h3>
+                  <p className="mt-1 text-sm text-gray-400">
+                    Your latest Deriv demo transactions
+                  </p>
+                </div>
+
+                <button
+                  onClick={loadHistory}
+                  disabled={historyLoading}
+                  className="rounded-lg bg-green-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-50"
+                >
+                  {historyLoading ? "Refreshing..." : "Refresh"}
+                </button>
+              </div>
+
+              {historyError ? (
+                <p className="p-8 text-center text-red-400">
+                  {historyError}
+                </p>
+              ) : historyLoading ? (
+                <p className="p-8 text-center text-gray-400">
+                  Loading trading history...
+                </p>
+              ) : history.length === 0 ? (
+                <div className="p-12 text-center">
+                  <h3 className="text-lg font-semibold">
+                    No completed trades yet
+                  </h3>
+                  <p className="mt-2 text-sm text-gray-400">
+                    Your completed demo trades will appear here when
+                    Deriv reports them.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-[#0b1220] text-gray-400">
+                      <tr>
+                        <th className="p-4">Contract</th>
+                        <th className="p-4">Buy Price</th>
+                        <th className="p-4">Sell Price</th>
+                        <th className="p-4">Profit / Loss</th>
+                        <th className="p-4">Date</th>
+                        <th className="p-4">Result</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {history.map((trade, index) => {
+                        const profit = Number(trade.profit ?? 0);
+
+                        return (
+                          <tr
+                            key={String(
+                              trade.transaction_id ??
+                              trade.contract_id ??
+                              index
+                            )}
+                            className="border-t border-gray-800"
+                          >
+                            <td className="p-4">
+                              {trade.shortcode ??
+                                trade.longcode ??
+                                "Contract"}
+                            </td>
+
+                            <td className="p-4">
+                              {money(trade.buy_price, currency)}
+                            </td>
+
+                            <td className="p-4">
+                              {money(trade.sell_price, currency)}
+                            </td>
+
+                            <td className={`p-4 font-semibold ${
+                              profit >= 0
+                                ? "text-green-400"
+                                : "text-red-400"
+                            }`}>
+                              {money(profit, currency)}
+                            </td>
+
+                            <td className="p-4 text-gray-400">
+                              {dateTime(
+                                trade.sell_time ??
+                                trade.transaction_time ??
+                                trade.purchase_time
+                              )}
+                            </td>
+
+                            <td className="p-4">
+                              <span className={
+                                profit > 0
+                                  ? "text-green-400"
+                                  : profit < 0
+                                  ? "text-red-400"
+                                  : "text-gray-400"
+                              }>
+                                {profit > 0
+                                  ? "Win"
+                                  : profit < 0
+                                  ? "Loss"
+                                  : "Break-even"}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </>
         ) : (
