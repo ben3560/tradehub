@@ -173,16 +173,20 @@ export default function Home() {
         }).format(Number(balance))
       : "—";
 
-  const wins = history.filter(
-    (trade) => Number(trade.profit ?? 0) > 0
+   const wins = history.filter(
+    (trade) =>
+      Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0) > 0
   ).length;
 
   const losses = history.filter(
-    (trade) => Number(trade.profit ?? 0) < 0
+    (trade) =>
+      Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0) < 0
   ).length;
 
   const netProfit = history.reduce(
-    (total, trade) => total + Number(trade.profit ?? 0),
+    (total, trade) =>
+      total +
+      (Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0)),
     0
   );
 
@@ -372,7 +376,8 @@ export default function Home() {
 
                     <tbody>
                       {history.map((trade, index) => {
-                        const profit = Number(trade.profit ?? 0);
+                       const profit =
+  Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0);
 
                         return (
                           <tr
