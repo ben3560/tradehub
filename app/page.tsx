@@ -28,6 +28,7 @@ export default function Home() {
   const [balance, setBalance] = useState<string | null>(null);
   const [currency, setCurrency] = useState("USD");
   const [accountStatus, setAccountStatus] = useState("Checking connection...");
+  const [activeTrades, setActiveTrades] = useState<number | null>(null);
 
   useEffect(() => {
     async function loadAccount() {
@@ -60,7 +61,32 @@ export default function Home() {
       }
     }
 
+    async function loadActiveTrades() {
+      try {
+        const response = await fetch("/api/deriv/portfolio", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          setActiveTrades(null);
+          return;
+        }
+
+        const result = await response.json();
+        const contracts = result.portfolio?.contracts;
+
+        if (Array.isArray(contracts)) {
+          setActiveTrades(contracts.length);
+        } else {
+          setActiveTrades(null);
+        }
+      } catch {
+        setActiveTrades(null);
+      }
+    }
+
     loadAccount();
+    loadActiveTrades();
   }, []);
 
   const formattedBalance =
@@ -74,16 +100,16 @@ export default function Home() {
   return (
     <main className="flex min-h-screen bg-[#080d18] text-white">
       <aside className="w-64 shrink-0 border-r border-gray-800 bg-[#0b1220] p-5">
-       <div className="mb-10">
-  <h1 className="text-2xl font-bold tracking-wide">
-    <span className="text-[#00D68F]">F4FX</span>{" "}
-    <span className="text-white font-medium">MARKETS</span>
-  </h1>
+        <div className="mb-10">
+          <h1 className="text-2xl font-bold tracking-wide">
+            <span className="text-[#00D68F]">F4FX</span>{" "}
+            <span className="text-white font-medium">MARKETS</span>
+          </h1>
 
-  <p className="mt-2 text-sm font-medium text-[#00D68F]">
-    Beyond the Trade.
-  </p>
-</div>
+          <p className="mt-2 text-sm font-medium text-[#00D68F]">
+            Beyond the Trade.
+          </p>
+        </div>
 
         <p className="mb-4 text-xs uppercase tracking-widest text-gray-500">
           Main Menu
@@ -151,7 +177,9 @@ export default function Home() {
 
               <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
                 <p className="text-gray-400">Active Trades</p>
-                <h3 className="mt-3 text-2xl font-bold">0</h3>
+                <h3 className="mt-3 text-2xl font-bold">
+                  {activeTrades !== null ? activeTrades : "Loading..."}
+                </h3>
               </div>
 
               <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
