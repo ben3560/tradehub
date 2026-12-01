@@ -74,9 +74,16 @@ export default function Home() {
   return (
     <main className="flex min-h-screen bg-[#080d18] text-white">
       <aside className="w-64 shrink-0 border-r border-gray-800 bg-[#0b1220] p-5">
-        <h1 className="mb-10 text-2xl font-bold text-green-400">
-          TRADE<span className="text-white">HUB</span>
-        </h1>
+       <div className="mb-10">
+  <h1 className="text-2xl font-bold tracking-wide">
+    <span className="text-[#00D68F]">F4FX</span>{" "}
+    <span className="text-white font-medium">MARKETS</span>
+  </h1>
+
+  <p className="mt-2 text-sm font-medium text-[#00D68F]">
+    Beyond the Trade.
+  </p>
+</div>
 
         <p className="mb-4 text-xs uppercase tracking-widest text-gray-500">
           Main Menu
