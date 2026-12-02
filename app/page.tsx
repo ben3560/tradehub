@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import TradingChart from "./TradingChart";
+import LiveMarketTicker from "./LiveMarketTicker";
 
 const menuItems = [
   "Dashboard",
@@ -298,6 +299,7 @@ useEffect(() => {
                 <h3 className="mt-3 text-2xl font-bold">0</h3>
               </div>
             </div>
+            <LiveMarketTicker />
 
             <div className="mt-6 rounded-xl border border-gray-800 bg-[#111827] p-6">
               <h3 className="mb-4 text-lg font-semibold">
