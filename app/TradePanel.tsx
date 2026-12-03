@@ -179,9 +179,12 @@ export default function TradePanel() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          proposalId: quote.id,
-          maxPrice: quote.ask_price,
-        }),
+  amount: Number(stake),
+  maxPrice: quote.ask_price,
+  duration: Number(duration),
+  symbol,
+  contractType: direction,
+}),
       });
 
       const result = await response.json();

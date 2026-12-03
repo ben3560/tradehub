@@ -2,6 +2,14 @@
 import { createDecipheriv } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 
+const ALLOWED_MARKETS = [
+  "R_75",
+  "R_100",
+  "BOOM500",
+  "CRASH500",
+];
+
+const ALLOWED_DURATIONS = [1, 2, 5, 10, 15];
 
 export async function POST(request: NextRequest) {
   const encryptionKey = process.env.TOKEN_ENCRYPTION_KEY;
@@ -17,18 +25,25 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
 
-    const proposalId = body.proposalId;
+    const amount = Number(body.amount);
     const maxPrice = Number(body.maxPrice);
+    const duration = Number(body.duration);
+    const symbol = body.symbol;
+    const contractType = body.contractType;
 
     if (
-      typeof proposalId !== "string" ||
-      !/^[\w-]{32,128}$/.test(proposalId) ||
+      !Number.isFinite(amount) ||
+      amount < 0.35 ||
+      amount > 10000 ||
       !Number.isFinite(maxPrice) ||
       maxPrice <= 0 ||
-      maxPrice > 10000
+      maxPrice > 10000 ||
+      !ALLOWED_DURATIONS.includes(duration) ||
+      !ALLOWED_MARKETS.includes(symbol) ||
+      !["CALL", "PUT"].includes(contractType)
     ) {
       return NextResponse.json(
-        { error: "Invalid proposal or purchase price." },
+        { error: "Invalid demo trade parameters." },
         { status: 400 }
       );
     }
@@ -55,13 +70,10 @@ export async function POST(request: NextRequest) {
     decipher.setAuthTag(Buffer.from(tagEncoded, "base64url"));
 
     const accessToken = Buffer.concat([
-      decipher.update(
-        Buffer.from(encryptedEncoded, "base64url")
-      ),
+      decipher.update(Buffer.from(encryptedEncoded, "base64url")),
       decipher.final(),
     ]).toString("utf8");
 
-    // Retrieve the user's Deriv accounts.
     const accountsResponse = await fetch(
       "https://api.derivws.com/trading/v1/options/accounts",
       {
@@ -81,23 +93,20 @@ export async function POST(request: NextRequest) {
 
     const accountsResult = await accountsResponse.json();
 
-    // This route deliberately selects demo accounts only.
     const demoAccounts = accountsResult.data?.filter(
       (account: { account_id: string; account_type: string }) =>
         account.account_type === "demo"
     );
 
-    if (!demoAccounts || demoAccounts.length === 0) {
+    if (!demoAccounts?.length) {
       return NextResponse.json(
         { error: "No Deriv demo account is available." },
         { status: 403 }
       );
     }
 
-    // Use the first available demo account for this initial version.
     const demoAccount = demoAccounts[0];
 
-    // Request a fresh authenticated WebSocket URL.
     const otpResponse = await fetch(
       `https://api.derivws.com/trading/v1/options/accounts/${encodeURIComponent(
         demoAccount.account_id
@@ -130,10 +139,11 @@ export async function POST(request: NextRequest) {
       throw new Error("Invalid demo WebSocket URL.");
     }
 
-    // Connect to the authenticated demo WebSocket.
     const tradeResult = await new Promise((resolve, reject) => {
       const ws = new WebSocket(wsUrl);
+
       let settled = false;
+      let phase: "proposal" | "buy" = "proposal";
 
       const finish = (
         callback: () => void
@@ -151,15 +161,21 @@ export async function POST(request: NextRequest) {
 
       const timeout = setTimeout(() => {
         finish(() =>
-          reject(new Error("Demo purchase request timed out."))
+          reject(new Error("Demo trading request timed out."))
         );
-      }, 15000);
+      }, 20000);
 
       ws.addEventListener("open", () => {
         ws.send(
           JSON.stringify({
-            buy: proposalId,
-            price: maxPrice,
+            proposal: 1,
+            amount,
+            basis: "stake",
+            contract_type: contractType,
+            currency: "USD",
+            duration,
+            duration_unit: "m",
+            underlying_symbol: symbol,
             req_id: 501,
           })
         );
@@ -169,25 +185,69 @@ export async function POST(request: NextRequest) {
         try {
           const message = JSON.parse(String(event.data));
 
-          if (message.req_id !== 501) return;
-
           if (message.error) {
             finish(() =>
               reject(
                 new Error(
-                  message.error.message || "Deriv rejected the purchase."
+                  message.error.message || "Deriv rejected the request."
                 )
               )
             );
             return;
           }
 
-          if (message.buy) {
+          if (phase === "proposal" && message.req_id === 501) {
+            const proposal = message.proposal;
+
+            if (
+              !proposal?.id ||
+              !Number.isFinite(Number(proposal.ask_price))
+            ) {
+              finish(() =>
+                reject(new Error("Deriv returned an invalid proposal."))
+              );
+              return;
+            }
+
+            const currentPrice = Number(proposal.ask_price);
+
+            if (currentPrice > maxPrice) {
+              finish(() =>
+                reject(
+                  new Error(
+                    `The price has changed. New price: $${currentPrice.toFixed(2)}. Please request a fresh quote.`
+                  )
+                )
+              );
+              return;
+            }
+
+            phase = "buy";
+
+            ws.send(
+              JSON.stringify({
+                buy: String(proposal.id),
+                price: maxPrice,
+                req_id: 502,
+              })
+            );
+
+            return;
+          }
+
+          if (phase === "buy" && message.req_id === 502) {
+            if (!message.buy) {
+              finish(() =>
+                reject(new Error("Deriv did not confirm the purchase."))
+              );
+              return;
+            }
+
             finish(() => resolve(message.buy));
           }
         } catch {
           finish(() =>
-            reject(new Error("Invalid Deriv purchase response."))
+            reject(new Error("Unable to process Deriv's response."))
           );
         }
       });
