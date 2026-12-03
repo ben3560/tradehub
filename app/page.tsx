@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import TradingChart from "./TradingChart";
 import LiveMarketTicker from "./LiveMarketTicker";
+import TradePanel from "./TradePanel";
 
 const menuItems = [
   "Dashboard",
@@ -301,12 +302,21 @@ useEffect(() => {
             </div>
             <LiveMarketTicker />
 
-            <div className="mt-6 rounded-xl border border-gray-800 bg-[#111827] p-6">
-              <h3 className="mb-4 text-lg font-semibold">
-                Trading Overview
-              </h3>
-              <TradingChart />
-            </div>
+            <div className="mt-6">
+  <h3 className="mb-4 text-lg font-semibold">
+    Trading Terminal
+  </h3>
+
+  <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+    <div className="min-w-0 xl:col-span-2">
+      <TradingChart />
+    </div>
+
+    <div className="min-w-0">
+      <TradePanel />
+    </div>
+  </div>
+</div>
           </>
         ) : activePage === "Trading History" ? (
           <>
