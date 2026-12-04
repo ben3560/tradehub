@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import TradingChart from "./TradingChart";
 import LiveMarketTicker from "./LiveMarketTicker";
 import TradePanel from "./TradePanel";
+import TradingBots from "./TradingBots";
 
 const menuItems = [
   "Dashboard",
@@ -39,11 +40,6 @@ type Transaction = {
   [key: string]: unknown;
 };
 
-type HistoryResult = {
-  count: number;
-  transactions: Transaction[];
-};
-
 function money(value: number | string | undefined, currency: string) {
   const amount = Number(value ?? 0);
 
@@ -63,23 +59,29 @@ function dateTime(timestamp: number | undefined) {
 
 export default function Home() {
   const taglines = [
-  "A B4BEN COMPANY.",
-  "Your Markets. Your Strategy.",
-];
+    "A B4BEN COMPANY.",
+    "Your Markets. Your Strategy.",
+  ];
 
-const [taglineIndex, setTaglineIndex] = useState(0);
-useEffect(() => {
-  const interval = setInterval(() => {
-    setTaglineIndex((current) => (current + 1) % taglines.length);
-  }, 3500);
+  const [taglineIndex, setTaglineIndex] = useState(0);
 
-  return () => clearInterval(interval);
-}, []);
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setTaglineIndex((current) => (current + 1) % taglines.length);
+    }, 3500);
+
+    return () => clearInterval(interval);
+  }, []);
+
   const [activePage, setActivePage] = useState("Dashboard");
   const [balance, setBalance] = useState<string | null>(null);
   const [currency, setCurrency] = useState("USD");
   const [accountStatus, setAccountStatus] = useState("Checking connection...");
   const [activeTrades, setActiveTrades] = useState<number | null>(null);
+  const [dashboardHistory, setDashboardHistory] = useState<Transaction[]>([]);
+  const [portfolio, setPortfolio] = useState<any[]>([]);
+  const [portfolioLoading, setPortfolioLoading] = useState(false);
+  const [portfolioError, setPortfolioError] = useState("");
 
   const [history, setHistory] = useState<Transaction[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -117,6 +119,37 @@ useEffect(() => {
     }
   }
 
+  async function loadDashboardHistory() {
+    try {
+      const response = await fetch("/api/deriv/history", {
+        cache: "no-store",
+      });
+
+      if (!response.ok) return;
+
+      const result = await response.json();
+      const transactions = result.history?.transactions;
+
+      if (Array.isArray(transactions)) {
+        setDashboardHistory(transactions);
+      }
+    } catch {
+      console.error("Unable to refresh dashboard performance.");
+    }
+  }
+
+  useEffect(() => {
+    if (activePage !== "Dashboard") return;
+
+    loadDashboardHistory();
+
+    const interval = setInterval(() => {
+      loadDashboardHistory();
+    }, 10000);
+
+    return () => clearInterval(interval);
+  }, [activePage]);
+
   useEffect(() => {
     async function loadAccount() {
       try {
@@ -149,35 +182,60 @@ useEffect(() => {
     }
 
     async function loadActiveTrades() {
+      setPortfolioLoading(true);
+      setPortfolioError("");
+
       try {
         const response = await fetch("/api/deriv/portfolio", {
           cache: "no-store",
         });
 
         if (!response.ok) {
-          setActiveTrades(null);
-          return;
+          throw new Error("Unable to load open trades.");
         }
 
         const result = await response.json();
         const contracts = result.portfolio?.contracts;
 
-        if (Array.isArray(contracts)) {
-          setActiveTrades(contracts.length);
+        if (!Array.isArray(contracts)) {
+          throw new Error("Unexpected portfolio response.");
         }
-      } catch {
+
+        setPortfolio(contracts);
+        setActiveTrades(contracts.length);
+      } catch (error) {
         setActiveTrades(null);
+        setPortfolio([]);
+        setPortfolioError(
+          error instanceof Error
+            ? error.message
+            : "Something went wrong."
+        );
+      } finally {
+        setPortfolioLoading(false);
       }
     }
 
     loadAccount();
     loadActiveTrades();
+
+    const portfolioInterval = setInterval(() => {
+      loadActiveTrades();
+    }, 5000);
+
+    return () => clearInterval(portfolioInterval);
   }, []);
 
   useEffect(() => {
-    if (activePage === "Trading History") {
+    if (activePage !== "Trading History") return;
+
+    loadHistory();
+
+    const historyInterval = setInterval(() => {
       loadHistory();
-    }
+    }, 10000);
+
+    return () => clearInterval(historyInterval);
   }, [activePage]);
 
   const formattedBalance =
@@ -188,7 +246,7 @@ useEffect(() => {
         }).format(Number(balance))
       : "—";
 
-   const wins = history.filter(
+  const wins = history.filter(
     (trade) =>
       Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0) > 0
   ).length;
@@ -205,6 +263,29 @@ useEffect(() => {
     0
   );
 
+  // Dashboard performance calculations
+  const dashboardTradeResults = dashboardHistory.map((trade) =>
+    Number(
+      trade.profit ??
+      (Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0))
+    )
+  );
+
+  const dashboardTotalTrades = dashboardTradeResults.length;
+
+  const dashboardWins = dashboardTradeResults.filter(
+    (profit) => profit > 0
+  ).length;
+
+  const dashboardLosses = dashboardTradeResults.filter(
+    (profit) => profit < 0
+  ).length;
+
+  const dashboardNetProfit = dashboardTradeResults.reduce(
+    (total, profit) => total + profit,
+    0
+  );
+
   return (
     <main className="flex min-h-screen bg-[#080d18] text-white">
       <aside className="w-64 shrink-0 border-r border-gray-800 bg-[#0b1220] p-5">
@@ -215,13 +296,13 @@ useEffect(() => {
           </h1>
 
           <div className="mt-2 h-6 overflow-hidden">
-  <p
-    key={taglineIndex}
-    className="text-sm font-medium text-[#00D68F] animate-tagline-slide"
-  >
-    {taglines[taglineIndex]}
-  </p>
-</div>
+            <p
+              key={taglineIndex}
+              className="text-sm font-medium text-[#00D68F] animate-tagline-slide"
+            >
+              {taglines[taglineIndex]}
+            </p>
+          </div>
         </div>
 
         <p className="mb-4 text-xs uppercase tracking-widest text-gray-500">
@@ -300,24 +381,62 @@ useEffect(() => {
                 <h3 className="mt-3 text-2xl font-bold">0</h3>
               </div>
             </div>
+
+            {/* Dashboard performance cards */}
+            <div className="mt-4 grid gap-4 md:grid-cols-4">
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <p className="text-sm text-gray-400">Completed Trades</p>
+                <h3 className="mt-3 text-2xl font-bold">
+                  {dashboardTotalTrades}
+                </h3>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <p className="text-sm text-gray-400">Winning Trades</p>
+                <h3 className="mt-3 text-2xl font-bold text-green-400">
+                  {dashboardWins}
+                </h3>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <p className="text-sm text-gray-400">Losing Trades</p>
+                <h3 className="mt-3 text-2xl font-bold text-red-400">
+                  {dashboardLosses}
+                </h3>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <p className="text-sm text-gray-400">Net Profit / Loss</p>
+                <h3 className={`mt-3 text-2xl font-bold ${
+                  dashboardNetProfit >= 0
+                    ? "text-green-400"
+                    : "text-red-400"
+                }`}>
+                  {money(dashboardNetProfit, currency)}
+                </h3>
+              </div>
+            </div>
+
             <LiveMarketTicker />
 
             <div className="mt-6">
-  <h3 className="mb-4 text-lg font-semibold">
-    Trading Terminal
-  </h3>
+              <h3 className="mb-4 text-lg font-semibold">
+                Trading Terminal
+              </h3>
 
-  <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-    <div className="min-w-0 xl:col-span-2">
-      <TradingChart />
-    </div>
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+                <div className="min-w-0 xl:col-span-2">
+                  <TradingChart />
+                </div>
 
-    <div className="min-w-0">
-      <TradePanel />
-    </div>
-  </div>
-</div>
-          </>
+                <div className="min-w-0">
+                  <TradePanel />
+                </div>
+              </div>
+            </div>
+                    </>
+        ) : activePage === "Trading Bots" ? (
+          <TradingBots />
         ) : activePage === "Trading History" ? (
           <>
             <div className="mb-6 grid gap-4 md:grid-cols-4">
@@ -406,8 +525,9 @@ useEffect(() => {
 
                     <tbody>
                       {history.map((trade, index) => {
-                       const profit =
-  Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0);
+                        const profit =
+                          Number(trade.sell_price ?? 0) -
+                          Number(trade.buy_price ?? 0);
 
                         return (
                           <tr
