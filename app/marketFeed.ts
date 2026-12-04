@@ -23,6 +23,8 @@ export function createMarketFeed(
 ) {
   let socket: WebSocket | null = null;
   let closed = false;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempts = 0;
 
   const candles: MarketCandle[] = [];
 
@@ -31,12 +33,16 @@ export function createMarketFeed(
 
     callbacks.onStatus?.("Connecting");
 
-    socket = new WebSocket(DERIV_WS_URL);
+    const currentSocket = new WebSocket(DERIV_WS_URL);
+    socket = currentSocket;
 
-    socket.onopen = () => {
+    currentSocket.onopen = () => {
+      if (closed || socket !== currentSocket) return;
+
+      reconnectAttempts = 0;
       callbacks.onStatus?.("Connected");
 
-      socket?.send(
+      currentSocket.send(
         JSON.stringify({
           ticks_history: symbol,
           end: "latest",
@@ -49,7 +55,9 @@ export function createMarketFeed(
       );
     };
 
-    socket.onmessage = (event) => {
+    currentSocket.onmessage = (event) => {
+      if (closed || socket !== currentSocket) return;
+
       try {
         const response = JSON.parse(event.data);
 
@@ -73,54 +81,74 @@ export function createMarketFeed(
             });
           }
 
-         callbacks.onCandles(candles.slice(0, -1));
+          callbacks.onCandles(candles.slice(0, -1));
         }
 
         if (response.ohlc) {
-  const item = response.ohlc;
+          const item = response.ohlc;
 
-  const updatedCandle: MarketCandle = {
-    open: Number(item.open),
-    high: Number(item.high),
-    low: Number(item.low),
-    close: Number(item.close),
-    epoch: Number(item.open_time),
-  };
+          const updatedCandle: MarketCandle = {
+            open: Number(item.open),
+            high: Number(item.high),
+            low: Number(item.low),
+            close: Number(item.close),
+            epoch: Number(item.open_time),
+          };
 
-  const existingIndex = candles.findIndex(
-    (candle) => candle.epoch === updatedCandle.epoch
-  );
+          const existingIndex = candles.findIndex(
+            (candle) => candle.epoch === updatedCandle.epoch
+          );
 
-  if (existingIndex >= 0) {
-    candles[existingIndex] = updatedCandle;
-  } else {
-    const previousCandles = [...candles];
+          if (existingIndex >= 0) {
+            candles[existingIndex] = updatedCandle;
+          } else {
+            const previousCandles = [...candles];
 
-    if (previousCandles.length > 0) {
-      callbacks.onCandles(previousCandles);
-    }
+            if (previousCandles.length > 0) {
+              callbacks.onCandles(previousCandles);
+            }
 
-    candles.push(updatedCandle);
-  }
+            candles.push(updatedCandle);
+          }
 
-  if (candles.length > 200) {
-    candles.shift();
-  }
-}
+          if (candles.length > 200) {
+            candles.shift();
+          }
+        }
       } catch {
         callbacks.onError?.("Unable to process market data.");
       }
     };
 
-    socket.onerror = () => {
+    currentSocket.onerror = () => {
+      if (closed || socket !== currentSocket) return;
+
       callbacks.onStatus?.("Error");
       callbacks.onError?.("Market connection failed.");
+
+      currentSocket.close();
     };
 
-    socket.onclose = () => {
-      if (!closed) {
-        callbacks.onStatus?.("Disconnected");
-      }
+    currentSocket.onclose = () => {
+      if (socket !== currentSocket) return;
+
+      socket = null;
+
+      if (closed) return;
+
+      callbacks.onStatus?.("Disconnected");
+
+      reconnectAttempts += 1;
+
+      const delay = Math.min(
+        1000 * Math.pow(2, reconnectAttempts - 1),
+        15000
+      );
+
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, delay);
     };
   };
 
@@ -130,9 +158,15 @@ export function createMarketFeed(
     disconnect() {
       closed = true;
 
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+
       if (socket) {
-        socket.close();
+        const currentSocket = socket;
         socket = null;
+        currentSocket.close();
       }
 
       callbacks.onStatus?.("Disconnected");
