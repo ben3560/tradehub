@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type SettingsSection =
   | "Account Preferences"
@@ -54,6 +54,63 @@ export default function Settings() {
 
   const [language, setLanguage] = useState("English");
   const [timezone, setTimezone] = useState("Africa/Nairobi");
+    const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+
+  // Load saved account preferences from this browser.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("f4fx-account-preferences");
+
+      if (saved) {
+        const preferences = JSON.parse(saved) as {
+          language?: string;
+          timezone?: string;
+        };
+
+        const supportedLanguages = ["English", "French", "Swahili"];
+        const supportedTimezones = [
+          "Africa/Nairobi",
+          "Europe/London",
+          "UTC",
+        ];
+
+        if (
+          preferences.language &&
+          supportedLanguages.includes(preferences.language)
+        ) {
+          setLanguage(preferences.language);
+        }
+
+        if (
+          preferences.timezone &&
+          supportedTimezones.includes(preferences.timezone)
+        ) {
+          setTimezone(preferences.timezone);
+        }
+      }
+    } catch {
+      console.error("Unable to load F4FX account preferences.");
+    } finally {
+      setPreferencesLoaded(true);
+    }
+  }, []);
+
+  // Automatically save changes after preferences have loaded.
+  useEffect(() => {
+    if (!preferencesLoaded) return;
+
+    try {
+      localStorage.setItem(
+        "f4fx-account-preferences",
+        JSON.stringify({
+          language,
+          timezone,
+        })
+      );
+    } catch {
+      console.error("Unable to save F4FX account preferences.");
+    }
+  }, [language, timezone, preferencesLoaded]);
   const [theme, setTheme] = useState("Dark");
   const [defaultMarket, setDefaultMarket] = useState("R_75");
   const [timeframe, setTimeframe] = useState("1m");
@@ -144,8 +201,14 @@ export default function Settings() {
               <p className="mt-2 text-sm text-emerald-400">
                 Demo workspace
               </p>
-              <p className="mt-1 text-xs text-gray-500">
-                Your trading workspace is currently configured for development.
+                            <p className="mt-1 text-xs text-gray-500">
+                Your language and timezone preferences are saved automatically
+                on this browser.
+              </p>
+              <p className="mt-2 text-xs text-emerald-400">
+                {preferencesLoaded
+                  ? "Preferences loaded successfully"
+                  : "Loading saved preferences..."}
               </p>
             </div>
           </div>
@@ -412,9 +475,10 @@ export default function Settings() {
           {renderSection()}
 
           <div className="mt-8 border-t border-white/10 pt-4">
-            <p className="text-xs text-gray-500">
-              Settings are currently workspace previews. Persistent saving
-              and account-level configuration will be added in a later stage.
+                        <p className="text-xs text-gray-500">
+              Account language and timezone preferences are saved locally.
+              Other settings are currently previews and will be developed
+              further.
             </p>
           </div>
         </section>
