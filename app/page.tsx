@@ -439,12 +439,16 @@ export default function Home() {
               </div>
             </div>
                     </>
+               ) : activePage === "Trading Bots" ? (
+          <TradingBots />
+        ) : activePage === "Strategy Builder" ? (
+          <StrategyBuilder />
         ) : activePage === "Risk Management" ? (
-  <RiskManagement
-    balance={balance}
-    currency={currency}
-    accountStatus={accountStatus}
-  />
+          <RiskManagement
+            balance={balance}
+            currency={currency}
+            accountStatus={accountStatus}
+          />
 ) : activePage === "Copy Trading" ? (
   <CopyTrading />
 ) : activePage === "Trading History" ? (
