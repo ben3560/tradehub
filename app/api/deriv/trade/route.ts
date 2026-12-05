@@ -1,6 +1,6 @@
-
-import { createDecipheriv } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "../../../lib/supabase-server";
+import { decryptDerivSession } from "../../../lib/deriv-session";
 
 const ALLOWED_MARKETS = [
   "R_75",
@@ -12,10 +12,23 @@ const ALLOWED_MARKETS = [
 const ALLOWED_DURATIONS = [1, 2, 5, 10, 15];
 
 export async function POST(request: NextRequest) {
-  const encryptionKey = process.env.TOKEN_ENCRYPTION_KEY;
+  // Verify the F4FX user through Supabase on the server.
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return NextResponse.json(
+      { error: "Please sign in to F4FX MARKETS before trading." },
+      { status: 401 }
+    );
+  }
+
   const encryptedSession = request.cookies.get("deriv_session")?.value;
 
-  if (!encryptionKey || !encryptedSession) {
+  if (!encryptedSession) {
     return NextResponse.json(
       { error: "Connect your Deriv account first." },
       { status: 401 }
@@ -23,6 +36,11 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const accessToken = decryptDerivSession(
+      encryptedSession,
+      user.id
+    );
+
     const body = await request.json();
 
     const amount = Number(body.amount);
@@ -47,32 +65,6 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-
-    const key = Buffer.from(encryptionKey, "base64");
-
-    if (key.length !== 32) {
-      throw new Error("Invalid encryption configuration.");
-    }
-
-    const [ivEncoded, tagEncoded, encryptedEncoded] =
-      encryptedSession.split(".");
-
-    if (!ivEncoded || !tagEncoded || !encryptedEncoded) {
-      throw new Error("Invalid session format.");
-    }
-
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      key,
-      Buffer.from(ivEncoded, "base64url")
-    );
-
-    decipher.setAuthTag(Buffer.from(tagEncoded, "base64url"));
-
-    const accessToken = Buffer.concat([
-      decipher.update(Buffer.from(encryptedEncoded, "base64url")),
-      decipher.final(),
-    ]).toString("utf8");
 
     const accountsResponse = await fetch(
       "https://api.derivws.com/trading/v1/options/accounts",
@@ -145,9 +137,7 @@ export async function POST(request: NextRequest) {
       let settled = false;
       let phase: "proposal" | "buy" = "proposal";
 
-      const finish = (
-        callback: () => void
-      ) => {
+      const finish = (callback: () => void) => {
         if (settled) return;
 
         settled = true;
@@ -172,7 +162,7 @@ export async function POST(request: NextRequest) {
             amount,
             basis: "stake",
             contract_type: contractType,
-            currency: "USD",
+            currency: demoAccount.currency,
             duration,
             duration_unit: "m",
             underlying_symbol: symbol,

@@ -2,6 +2,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "./lib/supabase";
 
 type SettingsSection =
   | "Account Preferences"
@@ -16,47 +18,45 @@ const sections: {
   icon: string;
   description: string;
 }[] = [
-  {
-    name: "Account Preferences",
-    icon: "◉",
-    description: "Manage your personal workspace preferences.",
-  },
-  {
-    name: "Appearance",
-    icon: "◐",
-    description: "Customise the look and feel of F4FX MARKETS.",
-  },
-  {
-    name: "Trading Preferences",
-    icon: "⌁",
-    description: "Configure your preferred trading environment.",
-  },
-  {
-    name: "Notifications",
-    icon: "♧",
-    description: "Control alerts and platform notifications.",
-  },
-  {
-    name: "Security & Privacy",
-    icon: "◇",
-    description: "Manage your security and privacy preferences.",
-  },
-  {
-    name: "Connected Brokers",
-    icon: "⇄",
-    description: "Manage your connected trading providers.",
-  },
+  { name: "Account Preferences", icon: "⚙", description: "Manage your personal workspace preferences." },
+  { name: "Appearance", icon: "◐", description: "Customise the look and feel of F4FX MARKETS." },
+  { name: "Trading Preferences", icon: "▤", description: "Configure your preferred trading environment." },
+  { name: "Notifications", icon: "◉", description: "Control alerts and platform notifications." },
+  { name: "Security & Privacy", icon: "◆", description: "Manage your security and privacy preferences." },
+  { name: "Connected Brokers", icon: "↔", description: "Manage your connected trading providers." },
 ];
 
 export default function Settings() {
+  const router = useRouter();
+
   const [activeSection, setActiveSection] =
     useState<SettingsSection>("Account Preferences");
 
   const [language, setLanguage] = useState("English");
   const [timezone, setTimezone] = useState("Africa/Nairobi");
-    const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
 
-  // Load saved account preferences from this browser.
+  const [theme, setTheme] = useState("Dark");
+  const [defaultMarket, setDefaultMarket] = useState("R_75");
+  const [timeframe, setTimeframe] = useState("1m");
+  const [tradeAlerts, setTradeAlerts] = useState(true);
+  const [botAlerts, setBotAlerts] = useState(true);
+  const [platformUpdates, setPlatformUpdates] = useState(false);
+
+  const [userEmail, setUserEmail] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+
+  useEffect(() => {
+    const loadUser = async () => {
+      const supabase = createClient();
+      const { data } = await supabase.auth.getUser();
+      setUserEmail(data.user?.email ?? "");
+    };
+
+    loadUser();
+  }, []);
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem("f4fx-account-preferences");
@@ -95,33 +95,59 @@ export default function Settings() {
     }
   }, []);
 
-  // Automatically save changes after preferences have loaded.
   useEffect(() => {
     if (!preferencesLoaded) return;
 
     try {
       localStorage.setItem(
         "f4fx-account-preferences",
-        JSON.stringify({
-          language,
-          timezone,
-        })
+        JSON.stringify({ language, timezone })
       );
     } catch {
       console.error("Unable to save F4FX account preferences.");
     }
   }, [language, timezone, preferencesLoaded]);
-  const [theme, setTheme] = useState("Dark");
-  const [defaultMarket, setDefaultMarket] = useState("R_75");
-  const [timeframe, setTimeframe] = useState("1m");
-  const [tradeAlerts, setTradeAlerts] = useState(true);
-  const [botAlerts, setBotAlerts] = useState(true);
-  const [platformUpdates, setPlatformUpdates] = useState(false);
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+
+    setSigningOut(true);
+    setLogoutError("");
+
+    try {
+      const disconnectResponse = await fetch(
+        "/api/deriv/disconnect",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+        }
+      );
+
+      if (!disconnectResponse.ok) {
+        throw new Error("Unable to securely disconnect the broker session.");
+      }
+
+      const supabase = createClient();
+      const { error } = await supabase.auth.signOut();
+
+      if (error) {
+        throw new Error("Unable to sign out. Please try again.");
+      }
+
+      router.replace("/login");
+      router.refresh();
+    } catch (error) {
+      setLogoutError(
+        error instanceof Error
+          ? error.message
+          : "Sign out failed. Please try again."
+      );
+      setSigningOut(false);
+    }
+  };
 
   const selectClass =
-    "w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-3 text-sm text-white outline-none focus:border-emerald-400";
-
-  const inputClass =
     "w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-3 text-sm text-white outline-none focus:border-emerald-400";
 
   const labelClass = "mb-2 block text-sm font-medium text-gray-300";
@@ -160,11 +186,19 @@ export default function Settings() {
         return (
           <div className="space-y-6">
             <div>
-              <h3 className="text-lg font-semibold text-white">
-                Account Preferences
-              </h3>
+              <h3 className="text-lg font-semibold text-white">Account Preferences</h3>
               <p className="mt-1 text-sm text-gray-500">
                 Configure your personal workspace preferences.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-[#0b1220] p-4">
+              <p className="text-xs text-gray-500">Signed-in account</p>
+              <p className="mt-2 break-all text-sm font-medium text-white">
+                {userEmail || "Loading account..."}
+              </p>
+              <p className="mt-2 text-xs text-emerald-400">
+                F4FX MARKETS account
               </p>
             </div>
 
@@ -198,10 +232,8 @@ export default function Settings() {
 
             <div className="rounded-xl border border-white/10 bg-[#0b1220] p-4">
               <p className="text-sm font-medium text-white">Workspace status</p>
-              <p className="mt-2 text-sm text-emerald-400">
-                Demo workspace
-              </p>
-                            <p className="mt-1 text-xs text-gray-500">
+              <p className="mt-2 text-sm text-emerald-400">Demo workspace</p>
+              <p className="mt-2 text-xs text-gray-500">
                 Your language and timezone preferences are saved automatically
                 on this browser.
               </p>
@@ -261,9 +293,7 @@ export default function Settings() {
         return (
           <div className="space-y-6">
             <div>
-              <h3 className="text-lg font-semibold text-white">
-                Trading Preferences
-              </h3>
+              <h3 className="text-lg font-semibold text-white">Trading Preferences</h3>
               <p className="mt-1 text-sm text-gray-500">
                 Set your preferred markets and chart configuration.
               </p>
@@ -300,9 +330,7 @@ export default function Settings() {
             </div>
 
             <div className="rounded-xl border border-white/10 bg-[#0b1220] p-4">
-              <p className="text-sm font-medium text-white">
-                Trading environment
-              </p>
+              <p className="text-sm font-medium text-white">Trading environment</p>
               <p className="mt-1 text-xs text-gray-500">
                 Automated trading remains in demo mode during development.
                 These preferences do not execute trades.
@@ -322,24 +350,9 @@ export default function Settings() {
             </div>
 
             <div className="rounded-xl border border-white/10 bg-[#0b1220] px-4">
-              {toggle(
-                "Trade notifications",
-                "Receive alerts about trade activity.",
-                tradeAlerts,
-                setTradeAlerts
-              )}
-              {toggle(
-                "Trading bot notifications",
-                "Receive updates about bot activity.",
-                botAlerts,
-                setBotAlerts
-              )}
-              {toggle(
-                "Platform updates",
-                "Receive information about new features and improvements.",
-                platformUpdates,
-                setPlatformUpdates
-              )}
+              {toggle("Trade notifications", "Receive alerts about trade activity.", tradeAlerts, setTradeAlerts)}
+              {toggle("Trading bot notifications", "Receive updates about bot activity.", botAlerts, setBotAlerts)}
+              {toggle("Platform updates", "Receive information about new features and improvements.", platformUpdates, setPlatformUpdates)}
             </div>
           </div>
         );
@@ -348,37 +361,42 @@ export default function Settings() {
         return (
           <div className="space-y-5">
             <div>
-              <h3 className="text-lg font-semibold text-white">
-                Security & Privacy
-              </h3>
+              <h3 className="text-lg font-semibold text-white">Security & Privacy</h3>
               <p className="mt-1 text-sm text-gray-500">
-                Review your account security options.
+                Manage your account security and active session.
               </p>
             </div>
 
             <div className="rounded-xl border border-white/10 bg-[#0b1220] p-4">
-              <div className="flex items-center gap-3">
-                <span className="text-xl text-emerald-400">◇</span>
-                <div>
-                  <p className="text-sm font-medium text-white">
-                    Account security
-                  </p>
-                  <p className="mt-1 text-xs text-gray-500">
-                    Security management will be connected to the account
-                    system in a later development stage.
-                  </p>
-                </div>
-              </div>
+              <p className="text-sm font-medium text-white">Account security</p>
+              <p className="mt-2 break-all text-sm text-gray-400">
+                {userEmail || "Loading account..."}
+              </p>
+              <p className="mt-2 text-xs text-gray-500">
+                Your account is authenticated through Supabase.
+              </p>
             </div>
 
             <div className="rounded-xl border border-white/10 bg-[#0b1220] p-4">
-              <p className="text-sm font-medium text-white">
-                Session management
-              </p>
+              <p className="text-sm font-medium text-white">Sign out</p>
               <p className="mt-1 text-xs text-gray-500">
-                Active session controls will be available once account
-                authentication is implemented.
+                Disconnect your Deriv browser session and sign out of F4FX MARKETS.
               </p>
+
+              {logoutError && (
+                <p role="alert" className="mt-3 text-sm text-red-400">
+                  {logoutError}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 px-5 py-3 text-sm font-semibold text-red-400 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {signingOut ? "Signing out..." : "Sign Out"}
+              </button>
             </div>
           </div>
         );
@@ -387,9 +405,7 @@ export default function Settings() {
         return (
           <div className="space-y-5">
             <div>
-              <h3 className="text-lg font-semibold text-white">
-                Connected Brokers
-              </h3>
+              <h3 className="text-lg font-semibold text-white">Connected Brokers</h3>
               <p className="mt-1 text-sm text-gray-500">
                 Manage the external trading providers connected to F4FX MARKETS.
               </p>
@@ -398,9 +414,7 @@ export default function Settings() {
             <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#0b1220] p-4">
               <div>
                 <p className="font-semibold text-white">Deriv</p>
-                <p className="mt-1 text-xs text-gray-500">
-                  Broker integration
-                </p>
+                <p className="mt-1 text-xs text-gray-500">Broker integration</p>
               </div>
               <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-xs text-emerald-400">
                 Integration available
@@ -408,9 +422,7 @@ export default function Settings() {
             </div>
 
             <div className="rounded-xl border border-dashed border-white/10 p-5 text-center">
-              <p className="text-sm font-medium text-white">
-                More broker integrations
-              </p>
+              <p className="text-sm font-medium text-white">More broker integrations</p>
               <p className="mt-2 text-xs text-gray-500">
                 Additional providers can be introduced as the F4FX broker
                 integration system expands.
@@ -448,9 +460,7 @@ export default function Settings() {
                     : "text-gray-400 hover:bg-white/5 hover:text-white"
                 }`}
               >
-                <span className="w-5 text-center text-lg">
-                  {section.icon}
-                </span>
+                <span className="w-5 text-center text-lg">{section.icon}</span>
                 <span className="text-sm font-medium">{section.name}</span>
               </button>
             ))}
@@ -475,10 +485,9 @@ export default function Settings() {
           {renderSection()}
 
           <div className="mt-8 border-t border-white/10 pt-4">
-                        <p className="text-xs text-gray-500">
+            <p className="text-xs text-gray-500">
               Account language and timezone preferences are saved locally.
-              Other settings are currently previews and will be developed
-              further.
+              Other settings are currently previews and will be developed further.
             </p>
           </div>
         </section>

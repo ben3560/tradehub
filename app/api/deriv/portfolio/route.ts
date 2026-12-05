@@ -1,13 +1,26 @@
 
-import { createDecipheriv } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "../../../lib/supabase-server";
+import { decryptDerivSession } from "../../../lib/deriv-session";
 
 export async function GET(request: NextRequest) {
-  const encryptionKey = process.env.TOKEN_ENCRYPTION_KEY;
-  const encryptedSession =
-    request.cookies.get("deriv_session")?.value;
+  const supabase = await createClient();
 
-  if (!encryptionKey || !encryptedSession) {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return NextResponse.json(
+      { error: "Please sign in to F4FX MARKETS." },
+      { status: 401 }
+    );
+  }
+
+  const encryptedSession = request.cookies.get("deriv_session")?.value;
+
+  if (!encryptedSession) {
     return NextResponse.json(
       { error: "Deriv is not connected." },
       { status: 401 }
@@ -15,33 +28,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const key = Buffer.from(encryptionKey, "base64");
-
-    if (key.length !== 32) {
-      throw new Error("Invalid encryption key.");
-    }
-
-    const [ivEncoded, tagEncoded, encryptedEncoded] =
-      encryptedSession.split(".");
-
-    if (!ivEncoded || !tagEncoded || !encryptedEncoded) {
-      throw new Error("Invalid session format.");
-    }
-
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      key,
-      Buffer.from(ivEncoded, "base64url")
+    const accessToken = decryptDerivSession(
+      encryptedSession,
+      user.id
     );
-
-    decipher.setAuthTag(Buffer.from(tagEncoded, "base64url"));
-
-    const accessToken = Buffer.concat([
-      decipher.update(
-        Buffer.from(encryptedEncoded, "base64url")
-      ),
-      decipher.final(),
-    ]).toString("utf8");
 
     const accountsResponse = await fetch(
       "https://api.derivws.com/trading/v1/options/accounts",
@@ -90,20 +80,35 @@ export async function GET(request: NextRequest) {
     const otpResult = await otpResponse.json();
     const wsUrl = otpResult.data?.url;
 
-    if (!wsUrl) {
-      throw new Error("No WebSocket URL returned.");
+    if (
+      typeof wsUrl !== "string" ||
+      !wsUrl.startsWith(
+        "wss://api.derivws.com/trading/v1/options/ws/demo?"
+      )
+    ) {
+      throw new Error("Invalid demo WebSocket URL.");
     }
 
     const portfolio = await new Promise((resolve, reject) => {
       const ws = new WebSocket(wsUrl);
       let settled = false;
 
-      const timeout = setTimeout(() => {
-        if (!settled) {
-          settled = true;
+      const finish = (callback: () => void) => {
+        if (settled) return;
+
+        settled = true;
+        clearTimeout(timeout);
+        callback();
+
+        if (ws.readyState === WebSocket.OPEN) {
           ws.close();
-          reject(new Error("Portfolio request timed out."));
         }
+      };
+
+      const timeout = setTimeout(() => {
+        finish(() =>
+          reject(new Error("Portfolio request timed out."))
+        );
       }, 12000);
 
       ws.addEventListener("open", () => {
@@ -120,39 +125,33 @@ export async function GET(request: NextRequest) {
           const message = JSON.parse(String(event.data));
 
           if (message.error) {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timeout);
-              ws.close();
-              reject(new Error("Portfolio request failed."));
-            }
+            finish(() =>
+              reject(new Error("Portfolio request failed."))
+            );
             return;
           }
 
           if (message.msg_type === "portfolio") {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timeout);
-              ws.close();
-              resolve(message.portfolio);
-            }
+            finish(() => resolve(message.portfolio));
           }
         } catch {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timeout);
-            ws.close();
-            reject(new Error("Invalid portfolio response."));
-          }
+          finish(() =>
+            reject(new Error("Invalid portfolio response."))
+          );
         }
       });
 
       ws.addEventListener("error", () => {
+        finish(() =>
+          reject(new Error("WebSocket connection failed."))
+        );
+      });
+
+      ws.addEventListener("close", () => {
         if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          ws.close();
-          reject(new Error("WebSocket connection failed."));
+          finish(() =>
+            reject(new Error("WebSocket connection closed unexpectedly."))
+          );
         }
       });
     });
