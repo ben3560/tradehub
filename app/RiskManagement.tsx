@@ -2,6 +2,8 @@
 "use client";
 
 import { useState } from "react";
+import MarketVolatility from "./MarketVolatility";
+import MarketComparison from "./MarketComparison";
 
 type RiskManagementProps = {
   balance: string | null;
@@ -327,6 +329,8 @@ export default function RiskManagement({
         </div>
       </div>
 
+      <MarketVolatility />
+      <MarketComparison />
       <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
         <h4 className="font-semibold">
           Your Trading. Your Decisions.

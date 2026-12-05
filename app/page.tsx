@@ -8,6 +8,8 @@ import TradePanel from "./TradePanel";
 import TradingBots from "./TradingBots";
 import StrategyBuilder from "./StrategyBuilder";
 import RiskManagement from "./RiskManagement";
+import CopyTrading from "./CopyTrading";
+import Settings from "./Settings";
 
 const menuItems = [
   "Dashboard",
@@ -437,16 +439,14 @@ export default function Home() {
               </div>
             </div>
                     </>
-        ) : activePage === "Trading Bots" ? (
-          <TradingBots />
-       ) : activePage === "Strategy Builder" ? (
-  <StrategyBuilder />
-) : activePage === "Risk Management" ? (
+        ) : activePage === "Risk Management" ? (
   <RiskManagement
     balance={balance}
     currency={currency}
     accountStatus={accountStatus}
   />
+) : activePage === "Copy Trading" ? (
+  <CopyTrading />
 ) : activePage === "Trading History" ? (
           <>
             <div className="mb-6 grid gap-4 md:grid-cols-4">
@@ -600,9 +600,11 @@ export default function Home() {
                   </table>
                 </div>
               )}
-            </div>
+                       </div>
           </>
-               ) : activePage === "Risk Management" ? (
+        ) : activePage === "Settings" ? (
+          <Settings />
+        ) : activePage === "Risk Management" ? (
           <div className="space-y-6">
             <div>
               <h3 className="text-2xl font-bold text-white">
