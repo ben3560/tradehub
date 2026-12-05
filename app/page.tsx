@@ -6,6 +6,8 @@ import TradingChart from "./TradingChart";
 import LiveMarketTicker from "./LiveMarketTicker";
 import TradePanel from "./TradePanel";
 import TradingBots from "./TradingBots";
+import StrategyBuilder from "./StrategyBuilder";
+import RiskManagement from "./RiskManagement";
 
 const menuItems = [
   "Dashboard",
@@ -437,7 +439,15 @@ export default function Home() {
                     </>
         ) : activePage === "Trading Bots" ? (
           <TradingBots />
-        ) : activePage === "Trading History" ? (
+       ) : activePage === "Strategy Builder" ? (
+  <StrategyBuilder />
+) : activePage === "Risk Management" ? (
+  <RiskManagement
+    balance={balance}
+    currency={currency}
+    accountStatus={accountStatus}
+  />
+) : activePage === "Trading History" ? (
           <>
             <div className="mb-6 grid gap-4 md:grid-cols-4">
               <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
@@ -592,6 +602,109 @@ export default function Home() {
               )}
             </div>
           </>
+               ) : activePage === "Risk Management" ? (
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-2xl font-bold text-white">
+                Risk Analysis Centre
+              </h3>
+              <p className="mt-2 text-gray-400">
+                Understand your trading exposure and analyse potential risk
+                before entering the market.
+              </p>
+            </div>
+
+            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="text-emerald-400 text-xl">◎</span>
+                  <h4 className="font-semibold text-white">
+                    Stake & Risk Calculator
+                  </h4>
+                </div>
+                <p className="text-sm text-gray-400">
+                  Calculate your stake as a percentage of your account balance
+                  and understand the amount exposed to a trade.
+                </p>
+                <span className="mt-4 inline-block text-xs text-emerald-400">
+                  Coming next
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="text-emerald-400 text-xl">↗</span>
+                  <h4 className="font-semibold text-white">
+                    Risk-to-Reward Analysis
+                  </h4>
+                </div>
+                <p className="text-sm text-gray-400">
+                  Compare potential returns against the amount you could lose
+                  before making a trading decision.
+                </p>
+                <span className="mt-4 inline-block text-xs text-emerald-400">
+                  Coming next
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="text-emerald-400 text-xl">⌁</span>
+                  <h4 className="font-semibold text-white">
+                    Market Volatility
+                  </h4>
+                </div>
+                <p className="text-sm text-gray-400">
+                  Study recent market price movements and volatility conditions.
+                </p>
+                <span className="mt-4 inline-block text-xs text-emerald-400">
+                  Coming next
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="text-emerald-400 text-xl">▤</span>
+                  <h4 className="font-semibold text-white">
+                    Trading Performance
+                  </h4>
+                </div>
+                <p className="text-sm text-gray-400">
+                  Review wins, losses, profitability and historical trading
+                  performance.
+                </p>
+                <span className="mt-4 inline-block text-xs text-emerald-400">
+                  Coming next
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="text-emerald-400 text-xl">◉</span>
+                  <h4 className="font-semibold text-white">
+                    Risk Alerts
+                  </h4>
+                </div>
+                <p className="text-sm text-gray-400">
+                  Configure optional notifications about market conditions and
+                  your trading exposure.
+                </p>
+                <span className="mt-4 inline-block text-xs text-emerald-400">
+                  Coming next
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-emerald-500/20 bg-[#111827] p-5">
+              <h4 className="font-semibold text-white">
+                Your Trading. Your Decisions.
+              </h4>
+              <p className="mt-2 text-sm text-gray-400">
+                F4FX MARKETS provides analytical tools and risk information.
+                Traders remain in control of their own trading decisions.
+              </p>
+            </div>
+          </div>
         ) : (
           <div className="rounded-xl border border-gray-800 bg-[#111827] p-8">
             <h3 className="text-xl font-semibold">{activePage}</h3>
