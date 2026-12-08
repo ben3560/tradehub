@@ -10,6 +10,10 @@ import StrategyBuilder from "./StrategyBuilder";
 import RiskManagement from "./RiskManagement";
 import CopyTrading from "./CopyTrading";
 import Settings from "./Settings";
+import DashboardPerformanceChart from "./DashboardPerformanceChart";
+import AdvancedTradingHistory from "./AdvancedTradingHistory";
+import PortfolioCentre from "./PortfolioCentre";
+import NotificationsCentre from "./NotificationsCentre";
 
 const menuItems = [
   "Dashboard",
@@ -17,7 +21,9 @@ const menuItems = [
   "Strategy Builder",
   "Copy Trading",
   "Risk Management",
+  "Portfolio Centre",
   "Trading History",
+  "Notifications Centre",
   "Settings",
 ];
 
@@ -44,6 +50,16 @@ type Transaction = {
   [key: string]: unknown;
 };
 
+function getTradeProfit(trade: Transaction) {
+  const profit =
+    trade.profit !== undefined && trade.profit !== null
+      ? Number(trade.profit)
+      : Number(trade.sell_price ?? 0) -
+        Number(trade.buy_price ?? 0);
+
+  return Number.isFinite(profit) ? profit : 0;
+}
+
 function money(value: number | string | undefined, currency: string) {
   const amount = Number(value ?? 0);
 
@@ -53,12 +69,6 @@ function money(value: number | string | undefined, currency: string) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Number.isFinite(amount) ? amount : 0);
-}
-
-function dateTime(timestamp: number | undefined) {
-  if (!timestamp) return "—";
-
-  return new Date(timestamp * 1000).toLocaleString();
 }
 
 export default function Home() {
@@ -78,50 +88,22 @@ export default function Home() {
   }, []);
 
   const [activePage, setActivePage] = useState("Dashboard");
+
   const [balance, setBalance] = useState<string | null>(null);
   const [currency, setCurrency] = useState("USD");
   const [accountStatus, setAccountStatus] = useState("Checking connection...");
+  const [accountLoading, setAccountLoading] = useState(true);
+
   const [activeTrades, setActiveTrades] = useState<number | null>(null);
+  const [activeTradesLoading, setActiveTradesLoading] = useState(true);
+
+  const [botCount, setBotCount] = useState(0);
+
   const [dashboardHistory, setDashboardHistory] = useState<Transaction[]>([]);
+
   const [portfolio, setPortfolio] = useState<any[]>([]);
   const [portfolioLoading, setPortfolioLoading] = useState(false);
   const [portfolioError, setPortfolioError] = useState("");
-
-  const [history, setHistory] = useState<Transaction[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState("");
-
-  async function loadHistory() {
-    setHistoryLoading(true);
-    setHistoryError("");
-
-    try {
-      const response = await fetch("/api/deriv/history", {
-        cache: "no-store",
-      });
-
-      if (!response.ok) {
-        throw new Error("Unable to load trading history.");
-      }
-
-      const result = await response.json();
-      const transactions = result.history?.transactions;
-
-      if (!Array.isArray(transactions)) {
-        throw new Error("Unexpected trading history response.");
-      }
-
-      setHistory(transactions);
-    } catch (error) {
-      setHistoryError(
-        error instanceof Error
-          ? error.message
-          : "Something went wrong."
-      );
-    } finally {
-      setHistoryLoading(false);
-    }
-  }
 
   async function loadDashboardHistory() {
     try {
@@ -155,14 +137,21 @@ export default function Home() {
   }, [activePage]);
 
   useEffect(() => {
+    let mounted = true;
+
     async function loadAccount() {
+      setAccountLoading(true);
+
       try {
         const response = await fetch("/api/deriv/account", {
           cache: "no-store",
         });
 
         if (!response.ok) {
-          setAccountStatus("Not connected");
+          if (mounted) {
+            setBalance(null);
+            setAccountStatus("Not connected");
+          }
           return;
         }
 
@@ -173,21 +162,33 @@ export default function Home() {
             account.account_type === "demo"
         );
 
+        if (!mounted) return;
+
         if (demoAccount) {
           setBalance(demoAccount.balance);
           setCurrency(demoAccount.currency);
           setAccountStatus("Connected · Demo account");
         } else {
+          setBalance(null);
           setAccountStatus("No demo account found");
         }
       } catch {
-        setAccountStatus("Connection error");
+        if (mounted) {
+          setBalance(null);
+          setAccountStatus("Connection error");
+        }
+      } finally {
+        if (mounted) {
+          setAccountLoading(false);
+        }
       }
     }
 
     async function loadActiveTrades() {
-      setPortfolioLoading(true);
-      setPortfolioError("");
+      if (mounted) {
+        setActiveTradesLoading(true);
+        setPortfolioError("");
+      }
 
       try {
         const response = await fetch("/api/deriv/portfolio", {
@@ -195,7 +196,16 @@ export default function Home() {
         });
 
         if (!response.ok) {
-          throw new Error("Unable to load open trades.");
+          if (mounted) {
+            setActiveTrades(null);
+            setPortfolio([]);
+            setPortfolioError(
+              response.status === 401
+                ? "Not connected"
+                : "Unable to load open trades."
+            );
+          }
+          return;
         }
 
         const result = await response.json();
@@ -205,18 +215,25 @@ export default function Home() {
           throw new Error("Unexpected portfolio response.");
         }
 
-        setPortfolio(contracts);
-        setActiveTrades(contracts.length);
+        if (mounted) {
+          setPortfolio(contracts);
+          setActiveTrades(contracts.length);
+        }
       } catch (error) {
-        setActiveTrades(null);
-        setPortfolio([]);
-        setPortfolioError(
-          error instanceof Error
-            ? error.message
-            : "Something went wrong."
-        );
+        if (mounted) {
+          setActiveTrades(null);
+          setPortfolio([]);
+
+          setPortfolioError(
+            error instanceof Error
+              ? error.message
+              : "Something went wrong."
+          );
+        }
       } finally {
-        setPortfolioLoading(false);
+        if (mounted) {
+          setActiveTradesLoading(false);
+        }
       }
     }
 
@@ -227,20 +244,11 @@ export default function Home() {
       loadActiveTrades();
     }, 5000);
 
-    return () => clearInterval(portfolioInterval);
+    return () => {
+      mounted = false;
+      clearInterval(portfolioInterval);
+    };
   }, []);
-
-  useEffect(() => {
-    if (activePage !== "Trading History") return;
-
-    loadHistory();
-
-    const historyInterval = setInterval(() => {
-      loadHistory();
-    }, 10000);
-
-    return () => clearInterval(historyInterval);
-  }, [activePage]);
 
   const formattedBalance =
     balance !== null
@@ -250,29 +258,8 @@ export default function Home() {
         }).format(Number(balance))
       : "—";
 
-  const wins = history.filter(
-    (trade) =>
-      Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0) > 0
-  ).length;
-
-  const losses = history.filter(
-    (trade) =>
-      Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0) < 0
-  ).length;
-
-  const netProfit = history.reduce(
-    (total, trade) =>
-      total +
-      (Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0)),
-    0
-  );
-
-  // Dashboard performance calculations
-  const dashboardTradeResults = dashboardHistory.map((trade) =>
-    Number(
-      trade.profit ??
-      (Number(trade.sell_price ?? 0) - Number(trade.buy_price ?? 0))
-    )
+  const dashboardTradeResults = dashboardHistory.map(
+    (trade) => getTradeProfit(trade)
   );
 
   const dashboardTotalTrades = dashboardTradeResults.length;
@@ -289,6 +276,20 @@ export default function Home() {
     (total, profit) => total + profit,
     0
   );
+
+  const balanceDisplay = accountLoading
+    ? "Loading..."
+    : balance !== null
+    ? `${currency} ${formattedBalance}`
+    : accountStatus;
+
+  const activeTradesDisplay = activeTradesLoading
+    ? "Loading..."
+    : activeTrades !== null
+    ? String(activeTrades)
+    : accountStatus === "Not connected"
+    ? "Not connected"
+    : "Unavailable";
 
   return (
     <main className="flex min-h-screen bg-[#080d18] text-white">
@@ -332,7 +333,7 @@ export default function Home() {
         <div className="mt-12 rounded-xl border border-gray-800 p-4">
           <p className="text-sm font-semibold">Deriv Account</p>
 
-          <p className="mt-2 text-xs text-green-400">
+          <p className="mt-2 text-xs text-gray-300">
             {accountStatus}
           </p>
 
@@ -367,26 +368,25 @@ export default function Home() {
               <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
                 <p className="text-gray-400">Demo Account Balance</p>
                 <h3 className="mt-3 text-2xl font-bold">
-                  {balance !== null
-                    ? `${currency} ${formattedBalance}`
-                    : "Loading..."}
+                  {balanceDisplay}
                 </h3>
               </div>
 
               <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
                 <p className="text-gray-400">Active Trades</p>
                 <h3 className="mt-3 text-2xl font-bold">
-                  {activeTrades !== null ? activeTrades : "Loading..."}
+                  {activeTradesDisplay}
                 </h3>
               </div>
 
               <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
                 <p className="text-gray-400">Trading Bots</p>
-                <h3 className="mt-3 text-2xl font-bold">0</h3>
+                <h3 className="mt-3 text-2xl font-bold">
+                  {botCount}
+                </h3>
               </div>
             </div>
 
-            {/* Dashboard performance cards */}
             <div className="mt-4 grid gap-4 md:grid-cols-4">
               <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
                 <p className="text-sm text-gray-400">Completed Trades</p>
@@ -411,17 +411,33 @@ export default function Home() {
 
               <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
                 <p className="text-sm text-gray-400">Net Profit / Loss</p>
-                <h3 className={`mt-3 text-2xl font-bold ${
-                  dashboardNetProfit >= 0
-                    ? "text-green-400"
-                    : "text-red-400"
-                }`}>
+                <h3
+                  className={`mt-3 text-2xl font-bold ${
+                    dashboardNetProfit >= 0
+                      ? "text-green-400"
+                      : "text-red-400"
+                  }`}
+                >
                   {money(dashboardNetProfit, currency)}
                 </h3>
               </div>
             </div>
 
-            <LiveMarketTicker />
+            <div className="mt-6">
+              <DashboardPerformanceChart
+                trades={dashboardHistory}
+                currency={currency}
+              />
+              <p className="mt-2 text-xs text-gray-500">
+                Performance statistics are based on the latest available
+                completed trades returned by Deriv, not necessarily your
+                entire account history.
+              </p>
+            </div>
+
+            <div className="mt-6">
+              <LiveMarketTicker />
+            </div>
 
             <div className="mt-6">
               <h3 className="mb-4 text-lg font-semibold">
@@ -438,9 +454,9 @@ export default function Home() {
                 </div>
               </div>
             </div>
-                    </>
-               ) : activePage === "Trading Bots" ? (
-          <TradingBots />
+          </>
+        ) : activePage === "Trading Bots" ? (
+          <TradingBots onBotCountChange={setBotCount} />
         ) : activePage === "Strategy Builder" ? (
           <StrategyBuilder />
         ) : activePage === "Risk Management" ? (
@@ -449,268 +465,16 @@ export default function Home() {
             currency={currency}
             accountStatus={accountStatus}
           />
-) : activePage === "Copy Trading" ? (
-  <CopyTrading />
-) : activePage === "Trading History" ? (
-          <>
-            <div className="mb-6 grid gap-4 md:grid-cols-4">
-              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
-                <p className="text-sm text-gray-400">Total Trades</p>
-                <h3 className="mt-3 text-2xl font-bold">
-                  {history.length}
-                </h3>
-              </div>
-
-              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
-                <p className="text-sm text-gray-400">Winning Trades</p>
-                <h3 className="mt-3 text-2xl font-bold text-green-400">
-                  {wins}
-                </h3>
-              </div>
-
-              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
-                <p className="text-sm text-gray-400">Losing Trades</p>
-                <h3 className="mt-3 text-2xl font-bold text-red-400">
-                  {losses}
-                </h3>
-              </div>
-
-              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
-                <p className="text-sm text-gray-400">Net Profit / Loss</p>
-                <h3 className={`mt-3 text-2xl font-bold ${
-                  netProfit >= 0 ? "text-green-400" : "text-red-400"
-                }`}>
-                  {money(netProfit, currency)}
-                </h3>
-              </div>
-            </div>
-
-            <div className="overflow-hidden rounded-xl border border-gray-800 bg-[#111827]">
-              <div className="flex items-center justify-between border-b border-gray-800 p-5">
-                <div>
-                  <h3 className="text-lg font-semibold">
-                    Completed Trades
-                  </h3>
-                  <p className="mt-1 text-sm text-gray-400">
-                    Your latest Deriv demo transactions
-                  </p>
-                </div>
-
-                <button
-                  onClick={loadHistory}
-                  disabled={historyLoading}
-                  className="rounded-lg bg-green-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-50"
-                >
-                  {historyLoading ? "Refreshing..." : "Refresh"}
-                </button>
-              </div>
-
-              {historyError ? (
-                <p className="p-8 text-center text-red-400">
-                  {historyError}
-                </p>
-              ) : historyLoading ? (
-                <p className="p-8 text-center text-gray-400">
-                  Loading trading history...
-                </p>
-              ) : history.length === 0 ? (
-                <div className="p-12 text-center">
-                  <h3 className="text-lg font-semibold">
-                    No completed trades yet
-                  </h3>
-                  <p className="mt-2 text-sm text-gray-400">
-                    Your completed demo trades will appear here when
-                    Deriv reports them.
-                  </p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-[#0b1220] text-gray-400">
-                      <tr>
-                        <th className="p-4">Contract</th>
-                        <th className="p-4">Buy Price</th>
-                        <th className="p-4">Sell Price</th>
-                        <th className="p-4">Profit / Loss</th>
-                        <th className="p-4">Date</th>
-                        <th className="p-4">Result</th>
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {history.map((trade, index) => {
-                        const profit =
-                          Number(trade.sell_price ?? 0) -
-                          Number(trade.buy_price ?? 0);
-
-                        return (
-                          <tr
-                            key={String(
-                              trade.transaction_id ??
-                              trade.contract_id ??
-                              index
-                            )}
-                            className="border-t border-gray-800"
-                          >
-                            <td className="p-4">
-                              {trade.shortcode ??
-                                trade.longcode ??
-                                "Contract"}
-                            </td>
-
-                            <td className="p-4">
-                              {money(trade.buy_price, currency)}
-                            </td>
-
-                            <td className="p-4">
-                              {money(trade.sell_price, currency)}
-                            </td>
-
-                            <td className={`p-4 font-semibold ${
-                              profit >= 0
-                                ? "text-green-400"
-                                : "text-red-400"
-                            }`}>
-                              {money(profit, currency)}
-                            </td>
-
-                            <td className="p-4 text-gray-400">
-                              {dateTime(
-                                trade.sell_time ??
-                                trade.transaction_time ??
-                                trade.purchase_time
-                              )}
-                            </td>
-
-                            <td className="p-4">
-                              <span className={
-                                profit > 0
-                                  ? "text-green-400"
-                                  : profit < 0
-                                  ? "text-red-400"
-                                  : "text-gray-400"
-                              }>
-                                {profit > 0
-                                  ? "Win"
-                                  : profit < 0
-                                  ? "Loss"
-                                  : "Break-even"}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-                       </div>
-          </>
+        ) : activePage === "Copy Trading" ? (
+          <CopyTrading />
+        ) : activePage === "Portfolio Centre" ? (
+          <PortfolioCentre currency={currency} />
+        ) : activePage === "Trading History" ? (
+          <AdvancedTradingHistory currency={currency} />
+        ) : activePage === "Notifications Centre" ? (
+          <NotificationsCentre />
         ) : activePage === "Settings" ? (
           <Settings />
-        ) : activePage === "Risk Management" ? (
-          <div className="space-y-6">
-            <div>
-              <h3 className="text-2xl font-bold text-white">
-                Risk Analysis Centre
-              </h3>
-              <p className="mt-2 text-gray-400">
-                Understand your trading exposure and analyse potential risk
-                before entering the market.
-              </p>
-            </div>
-
-            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
-                <div className="mb-3 flex items-center gap-3">
-                  <span className="text-emerald-400 text-xl">◎</span>
-                  <h4 className="font-semibold text-white">
-                    Stake & Risk Calculator
-                  </h4>
-                </div>
-                <p className="text-sm text-gray-400">
-                  Calculate your stake as a percentage of your account balance
-                  and understand the amount exposed to a trade.
-                </p>
-                <span className="mt-4 inline-block text-xs text-emerald-400">
-                  Coming next
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
-                <div className="mb-3 flex items-center gap-3">
-                  <span className="text-emerald-400 text-xl">↗</span>
-                  <h4 className="font-semibold text-white">
-                    Risk-to-Reward Analysis
-                  </h4>
-                </div>
-                <p className="text-sm text-gray-400">
-                  Compare potential returns against the amount you could lose
-                  before making a trading decision.
-                </p>
-                <span className="mt-4 inline-block text-xs text-emerald-400">
-                  Coming next
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
-                <div className="mb-3 flex items-center gap-3">
-                  <span className="text-emerald-400 text-xl">⌁</span>
-                  <h4 className="font-semibold text-white">
-                    Market Volatility
-                  </h4>
-                </div>
-                <p className="text-sm text-gray-400">
-                  Study recent market price movements and volatility conditions.
-                </p>
-                <span className="mt-4 inline-block text-xs text-emerald-400">
-                  Coming next
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
-                <div className="mb-3 flex items-center gap-3">
-                  <span className="text-emerald-400 text-xl">▤</span>
-                  <h4 className="font-semibold text-white">
-                    Trading Performance
-                  </h4>
-                </div>
-                <p className="text-sm text-gray-400">
-                  Review wins, losses, profitability and historical trading
-                  performance.
-                </p>
-                <span className="mt-4 inline-block text-xs text-emerald-400">
-                  Coming next
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-gray-800 bg-[#111827] p-5">
-                <div className="mb-3 flex items-center gap-3">
-                  <span className="text-emerald-400 text-xl">◉</span>
-                  <h4 className="font-semibold text-white">
-                    Risk Alerts
-                  </h4>
-                </div>
-                <p className="text-sm text-gray-400">
-                  Configure optional notifications about market conditions and
-                  your trading exposure.
-                </p>
-                <span className="mt-4 inline-block text-xs text-emerald-400">
-                  Coming next
-                </span>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-emerald-500/20 bg-[#111827] p-5">
-              <h4 className="font-semibold text-white">
-                Your Trading. Your Decisions.
-              </h4>
-              <p className="mt-2 text-sm text-gray-400">
-                F4FX MARKETS provides analytical tools and risk information.
-                Traders remain in control of their own trading decisions.
-              </p>
-            </div>
-          </div>
         ) : (
           <div className="rounded-xl border border-gray-800 bg-[#111827] p-8">
             <h3 className="text-xl font-semibold">{activePage}</h3>

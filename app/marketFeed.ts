@@ -4,6 +4,9 @@ import type { MarketCandle } from "./strategyEngine";
 const DERIV_WS_URL =
   "wss://api.derivws.com/trading/v1/options/ws/public";
 
+const MAX_CANDLES = 200;
+const MAX_RECONNECT_DELAY = 15000;
+
 export type MarketFeedStatus =
   | "Connecting"
   | "Connected"
@@ -16,6 +19,32 @@ type FeedCallbacks = {
   onError?: (message: string) => void;
 };
 
+function parseCandle(value: any): MarketCandle | null {
+  const candle: MarketCandle = {
+    open: Number(value.open),
+    high: Number(value.high),
+    low: Number(value.low),
+    close: Number(value.close),
+    epoch: Number(value.epoch ?? value.open_time),
+  };
+
+  if (
+    !Number.isFinite(candle.open) ||
+    !Number.isFinite(candle.high) ||
+    !Number.isFinite(candle.low) ||
+    !Number.isFinite(candle.close) ||
+    !Number.isFinite(candle.epoch) ||
+    candle.open <= 0 ||
+    candle.high <= 0 ||
+    candle.low <= 0 ||
+    candle.close <= 0
+  ) {
+    return null;
+  }
+
+  return candle;
+}
+
 export function createMarketFeed(
   symbol: string,
   granularity: number,
@@ -26,21 +55,48 @@ export function createMarketFeed(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempts = 0;
 
-  const candles: MarketCandle[] = [];
+  let candles: MarketCandle[] = [];
+
+  const publishClosedCandles = () => {
+    callbacks.onCandles(candles.slice(0, -1));
+  };
+
+  const scheduleReconnect = () => {
+    if (closed || reconnectTimer) return;
+
+    reconnectAttempts += 1;
+
+    const delay = Math.min(
+      1000 * Math.pow(2, reconnectAttempts - 1),
+      MAX_RECONNECT_DELAY
+    );
+
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  };
 
   const connect = () => {
     if (closed) return;
 
     callbacks.onStatus?.("Connecting");
 
-    const currentSocket = new WebSocket(DERIV_WS_URL);
+    let currentSocket: WebSocket;
+
+    try {
+      currentSocket = new WebSocket(DERIV_WS_URL);
+    } catch {
+      callbacks.onStatus?.("Error");
+      callbacks.onError?.("Unable to create the market connection.");
+      scheduleReconnect();
+      return;
+    }
+
     socket = currentSocket;
 
     currentSocket.onopen = () => {
       if (closed || socket !== currentSocket) return;
-
-      reconnectAttempts = 0;
-      callbacks.onStatus?.("Connected");
 
       currentSocket.send(
         JSON.stringify({
@@ -65,55 +121,67 @@ export function createMarketFeed(
           callbacks.onError?.(
             response.error.message || "Market feed error."
           );
+
+          currentSocket.close();
           return;
         }
 
-        if (response.candles) {
-          candles.length = 0;
+        if (response.candles && Array.isArray(response.candles)) {
+          const received = response.candles
+            .map(parseCandle)
+            .filter(
+              (candle: MarketCandle | null): candle is MarketCandle =>
+                candle !== null
+            )
+            .sort(
+              (a: MarketCandle, b: MarketCandle) =>
+                (a.epoch ?? 0) - (b.epoch ?? 0)
+            );
 
-          for (const candle of response.candles) {
-            candles.push({
-              open: Number(candle.open),
-              high: Number(candle.high),
-              low: Number(candle.low),
-              close: Number(candle.close),
-              epoch: Number(candle.epoch),
-            });
+          candles = received.slice(-MAX_CANDLES);
+
+          if (candles.length >= 2) {
+            publishClosedCandles();
           }
 
-          callbacks.onCandles(candles.slice(0, -1));
+          reconnectAttempts = 0;
+          callbacks.onStatus?.("Connected");
         }
 
         if (response.ohlc) {
-          const item = response.ohlc;
+          const updatedCandle = parseCandle(response.ohlc);
 
-          const updatedCandle: MarketCandle = {
-            open: Number(item.open),
-            high: Number(item.high),
-            low: Number(item.low),
-            close: Number(item.close),
-            epoch: Number(item.open_time),
-          };
+          if (!updatedCandle) {
+            callbacks.onError?.("Received invalid candle data.");
+            return;
+          }
 
-          const existingIndex = candles.findIndex(
-            (candle) => candle.epoch === updatedCandle.epoch
-          );
+          const latest = candles[candles.length - 1];
 
-          if (existingIndex >= 0) {
-            candles[existingIndex] = updatedCandle;
-          } else {
-            const previousCandles = [...candles];
-
-            if (previousCandles.length > 0) {
-              callbacks.onCandles(previousCandles);
-            }
-
+          if (!latest) {
             candles.push(updatedCandle);
+            return;
           }
 
-          if (candles.length > 200) {
-            candles.shift();
+          if (updatedCandle.epoch === latest.epoch) {
+            // Update the currently forming candle.
+            candles[candles.length - 1] = updatedCandle;
+            return;
           }
+
+          if ((updatedCandle.epoch ?? 0) < (latest.epoch ?? 0)) {
+            // Ignore older or out-of-order candle updates.
+            return;
+          }
+
+          // A new candle means the previous candle has closed.
+          candles.push(updatedCandle);
+
+          if (candles.length > MAX_CANDLES) {
+            candles = candles.slice(-MAX_CANDLES);
+          }
+
+          publishClosedCandles();
         }
       } catch {
         callbacks.onError?.("Unable to process market data.");
@@ -137,18 +205,7 @@ export function createMarketFeed(
       if (closed) return;
 
       callbacks.onStatus?.("Disconnected");
-
-      reconnectAttempts += 1;
-
-      const delay = Math.min(
-        1000 * Math.pow(2, reconnectAttempts - 1),
-        15000
-      );
-
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        connect();
-      }, delay);
+      scheduleReconnect();
     };
   };
 
@@ -156,6 +213,8 @@ export function createMarketFeed(
 
   return {
     disconnect() {
+      if (closed) return;
+
       closed = true;
 
       if (reconnectTimer) {
