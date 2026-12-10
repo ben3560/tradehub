@@ -15,10 +15,12 @@ import AdvancedTradingHistory from "./AdvancedTradingHistory";
 import PortfolioCentre from "./PortfolioCentre";
 import NotificationsCentre from "./NotificationsCentre";
 import SmartMarketScanner from "./SmartMarketScanner";
+import EconomicCalendar from "./EconomicCalendar";
 
 const menuItems = [
   "Dashboard",
   "Smart Market Scanner",
+   "Economic Calendar",
   "Trading Bots",
   "Strategy Builder",
   "Copy Trading",
@@ -580,18 +582,22 @@ export default function Home() {
                   </div>
                 </div>
 
-                <div className="grid min-w-0 grid-cols-1 gap-4 p-3 sm:gap-5 sm:p-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-                  <div className="min-w-0">
-                    <TradingChart
-                      selectedMarketSymbol={terminalSymbol}
-                      onSelectedMarketChange={setTerminalSymbol}
-                    />
-                  </div>
+               
+<div className="grid min-w-0 grid-cols-1 gap-4 p-3 sm:gap-5 sm:p-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+  <div className="min-w-0">
+    <TradingChart
+      selectedMarketSymbol={terminalSymbol}
+      onSelectedMarketChange={setTerminalSymbol}
+    />
+  </div>
 
-                  <div className="min-w-0">
-                    <TradePanel />
-                  </div>
-                </div>
+  <div className="min-w-0">
+    <TradePanel
+      selectedMarketSymbol={terminalSymbol}
+      onSelectedMarketChange={setTerminalSymbol}
+    />
+  </div>
+</div>
               </div>
 
               {/* Trading Performance */}
@@ -620,7 +626,7 @@ export default function Home() {
                 </p>
               </div>
             </>
-          ) : activePage === "Smart Market Scanner" ? (
+                  ) : activePage === "Smart Market Scanner" ? (
             <SmartMarketScanner
               onSelectMarket={(symbol) => {
                 setTerminalSymbol(symbol);
@@ -628,6 +634,8 @@ export default function Home() {
                 setMobileMenuOpen(false);
               }}
             />
+          ) : activePage === "Economic Calendar" ? (
+            <EconomicCalendar />
           ) : activePage === "Trading Bots" ? (
             <TradingBots onBotCountChange={setBotCount} />
           ) : activePage === "Strategy Builder" ? (

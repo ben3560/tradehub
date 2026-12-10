@@ -162,6 +162,7 @@ export default function TradingChart({
   onSelectedMarketChange,
 }: TradingChartProps) {
   const chartContainer = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<HTMLDivElement>(null);
 
   const chartRef = useRef<any>(null);
   const candleSeriesRef = useRef<any>(null);
@@ -176,8 +177,8 @@ export default function TradingChart({
   const priceLineRef = useRef<any>(null);
 
   const [symbol, setSymbol] = useState(
-  selectedMarketSymbol ?? "R_75"
-);
+    selectedMarketSymbol ?? "R_75"
+  );
   const [timeframe, setTimeframe] = useState(60);
 
   const [status, setStatus] = useState("CONNECTING");
@@ -194,23 +195,61 @@ export default function TradingChart({
   const [candleCount, setCandleCount] = useState(0);
 
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const selectedMarket =
     MARKETS.find((market) => market.symbol === symbol) ?? MARKETS[0];
-    useEffect(() => {
-  if (
-    selectedMarketSymbol &&
-    MARKETS.some(
-      (market) => market.symbol === selectedMarketSymbol
-    )
-  ) {
-    setSymbol((current) =>
-      current === selectedMarketSymbol
-        ? current
-        : selectedMarketSymbol
+
+  useEffect(() => {
+    if (
+      selectedMarketSymbol &&
+      MARKETS.some(
+        (market) => market.symbol === selectedMarketSymbol
+      )
+    ) {
+      setSymbol((current) =>
+        current === selectedMarketSymbol
+          ? current
+          : selectedMarketSymbol
+      );
+    }
+  }, [selectedMarketSymbol]);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(
+        document.fullscreenElement === terminalRef.current
+      );
+    };
+
+    document.addEventListener(
+      "fullscreenchange",
+      handleFullscreenChange
     );
+
+    return () => {
+      document.removeEventListener(
+        "fullscreenchange",
+        handleFullscreenChange
+      );
+    };
+  }, []);
+
+  async function toggleFullscreen() {
+    const terminal = terminalRef.current;
+
+    if (!terminal) return;
+
+    try {
+      if (document.fullscreenElement === terminal) {
+        await document.exitFullscreen();
+      } else {
+        await terminal.requestFullscreen();
+      }
+    } catch (error) {
+      console.error("Fullscreen error:", error);
+    }
   }
-}, [selectedMarketSymbol]);
 
   function updateIndicators() {
     const data = candleDataRef.current;
@@ -425,45 +464,45 @@ export default function TradingChart({
             return;
           }
 
-         if (message.candles && Array.isArray(message.candles)) {
-  const history: ChartCandle[] = message.candles
-    .map((candle: Candle) => ({
-      time: Number(
-        candle.epoch ?? candle.open_time
-      ) as UTCTimestamp,
-      open: Number(candle.open),
-      high: Number(candle.high),
-      low: Number(candle.low),
-      close: Number(candle.close),
-    }))
-    .filter(
-      (candle: ChartCandle) =>
-        Number.isFinite(candle.time) &&
-        Number.isFinite(candle.open) &&
-        Number.isFinite(candle.high) &&
-        Number.isFinite(candle.low) &&
-        Number.isFinite(candle.close)
-    )
-    .sort(
-      (a: ChartCandle, b: ChartCandle) =>
-        Number(a.time) - Number(b.time)
-    );
+          if (message.candles && Array.isArray(message.candles)) {
+            const history: ChartCandle[] = message.candles
+              .map((candle: Candle) => ({
+                time: Number(
+                  candle.epoch ?? candle.open_time
+                ) as UTCTimestamp,
+                open: Number(candle.open),
+                high: Number(candle.high),
+                low: Number(candle.low),
+                close: Number(candle.close),
+              }))
+              .filter(
+                (candle: ChartCandle) =>
+                  Number.isFinite(candle.time) &&
+                  Number.isFinite(candle.open) &&
+                  Number.isFinite(candle.high) &&
+                  Number.isFinite(candle.low) &&
+                  Number.isFinite(candle.close)
+              )
+              .sort(
+                (a: ChartCandle, b: ChartCandle) =>
+                  Number(a.time) - Number(b.time)
+              );
 
-  if (history.length > 0) {
-    candleDataRef.current = history;
+            if (history.length > 0) {
+              candleDataRef.current = history;
 
-    candles.setData(history);
-    chart.timeScale().fitContent();
+              candles.setData(history);
+              chart.timeScale().fitContent();
 
-    setCandleCount(history.length);
+              setCandleCount(history.length);
 
-    const latest = history[history.length - 1];
-    updatePrice(latest.close);
+              const latest = history[history.length - 1];
+              updatePrice(latest.close);
 
-    refreshIndicatorsRef.current();
-    setStatus("LIVE");
-  }
-}
+              refreshIndicatorsRef.current();
+              setStatus("LIVE");
+            }
+          }
 
           if (message.ohlc) {
             const candle = message.ohlc;
@@ -625,7 +664,14 @@ export default function TradingChart({
         : "text-white";
 
   return (
-    <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-[#263247] bg-[#0B1220] shadow-xl shadow-black/20">
+    <div
+      ref={terminalRef}
+      className={`w-full min-w-0 overflow-hidden border border-[#263247] bg-[#0B1220] shadow-xl shadow-black/20 ${
+        isFullscreen
+          ? "h-screen overflow-y-auto rounded-none"
+          : "rounded-2xl"
+      }`}
+    >
       {/* Market Header */}
       <div className="border-b border-[#263247] bg-gradient-to-r from-[#111D2E] to-[#0B1220] p-4 sm:p-5">
         <div className="flex flex-col gap-4">
@@ -637,17 +683,17 @@ export default function TradingChart({
 
               <select
                 value={symbol}
-               onChange={(e) => {
-  const nextSymbol = e.target.value;
+                onChange={(e) => {
+                  const nextSymbol = e.target.value;
 
-  setSymbol(nextSymbol);
-  onSelectedMarketChange?.(nextSymbol);
+                  setSymbol(nextSymbol);
+                  onSelectedMarketChange?.(nextSymbol);
 
-  setLastPrice("--");
-  setPreviousPrice(null);
-  setPriceDirection("neutral");
-  setCandleCount(0);
-}}
+                  setLastPrice("--");
+                  setPreviousPrice(null);
+                  setPriceDirection("neutral");
+                  setCandleCount(0);
+                }}
                 className="mt-2 max-w-full cursor-pointer rounded-lg border border-[#263247] bg-[#111B2B] px-3 py-2 text-sm font-bold text-white outline-none transition hover:border-[#00D68F]/50 focus:border-[#00D68F]"
               >
                 {MARKETS.map((market) => (
@@ -666,36 +712,46 @@ export default function TradingChart({
               </p>
             </div>
 
-            <div className="text-left sm:text-right">
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-500">
-                Live Market Price
-              </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="text-left sm:text-right">
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-500">
+                  Live Market Price
+                </p>
 
-              <div
-                className={`mt-1 text-2xl font-bold tracking-tight transition-colors duration-300 sm:text-3xl ${priceColor}`}
-              >
-                {lastPrice}
-              </div>
-
-              <div className="mt-1 flex items-center gap-2 text-xs sm:justify-end">
-                <span className="text-gray-500">Market feed</span>
-                <span
-                  className={`h-2 w-2 rounded-full ${connectionColor} ${
-                    status === "LIVE" ? "animate-pulse" : ""
-                  }`}
-                />
-                <span
-                  className={
-                    status === "LIVE"
-                      ? "font-semibold text-[#00D68F]"
-                      : status === "ERROR"
-                        ? "font-semibold text-red-400"
-                        : "font-semibold text-yellow-400"
-                  }
+                <div
+                  className={`mt-1 text-2xl font-bold tracking-tight transition-colors duration-300 sm:text-3xl ${priceColor}`}
                 >
-                  {status}
-                </span>
+                  {lastPrice}
+                </div>
+
+                <div className="mt-1 flex items-center gap-2 text-xs sm:justify-end">
+                  <span className="text-gray-500">Market feed</span>
+                  <span
+                    className={`h-2 w-2 rounded-full ${connectionColor} ${
+                      status === "LIVE" ? "animate-pulse" : ""
+                    }`}
+                  />
+                  <span
+                    className={
+                      status === "LIVE"
+                        ? "font-semibold text-[#00D68F]"
+                        : status === "ERROR"
+                          ? "font-semibold text-red-400"
+                          : "font-semibold text-yellow-400"
+                    }
+                  >
+                    {status}
+                  </span>
+                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="flex items-center gap-2 rounded-xl border border-[#00D68F]/30 bg-[#00D68F]/10 px-4 py-3 text-xs font-bold text-[#00D68F] transition hover:bg-[#00D68F]/20"
+              >
+                {isFullscreen ? "⛶ Exit full screen" : "⛶ Expand terminal"}
+              </button>
             </div>
           </div>
 
